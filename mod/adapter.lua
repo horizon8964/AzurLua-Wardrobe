@@ -4,8 +4,8 @@ local function run(ctx,source)
  return bridge.execute(ctx.game,bridge.environment(ctx.game),source,'@AZML/local-wardrobe')
 end
 function api.start(ctx)
- run(ctx,[=[assert(not __AZML_LOCAL_WARDROBE,'A previous wardrobe transaction still needs restoration')
- __AZML_LOCAL_WARDROBE={requested={},records={}}]=])
+ run(ctx,require('skills')..[=[assert(not rawget(_G,'__AZML_LOCAL_WARDROBE'),'A previous wardrobe transaction still needs restoration')
+ rawset(_G,'__AZML_LOCAL_WARDROBE',{requested={},records={},skillGuard=skinSkills})]=])
 end
 function api.available(ctx)
  return run(ctx,[=[local w=CS.Lens.Gameplay.Modules.Azur.AzurWorld
@@ -52,8 +52,9 @@ function api.select(ctx,hero,skin)
 end
 local restore_source=[=[
  local function restore(r)
+  local s=rawget(_G,'__AZML_LOCAL_WARDROBE');local dirty=s and s.skillGuard and s.skillGuard.restore(r)or false
   if r.data.configId==r.hero and r.data.clothingId==r.applied then r.data.clothingId=r.original;return true end
-  return false
+  return dirty
  end
 ]=]
 function api.reconcile(ctx)
@@ -73,6 +74,7 @@ function api.reconcile(ctx)
    if not r then r={data=h,hero=h.configId,original=h.clothingId};s.records[key]=r end
    if r.applied and h.clothingId~=r.applied then r.original=h.clothingId end
    r.slot=slot;r.guid=guid;r.applied=wanted.skin;r.path=wanted.path;present[key]=true;count=count+1
+   if s.skillGuard.apply(r,wanted.skin)then dirty=true end
    if h.clothingId~=wanted.skin then h.clothingId=wanted.skin;dirty=true end
   end
  end
@@ -95,13 +97,14 @@ local function verify(ctx,restoring)
    local id=restoring and CS.Lens.Gameplay.Modules.Azur.AzurWorld.heroMgr:GetUsingClothingId(r.guid,r.hero) or r.applied
    local c=CS.Azur.Gameplay.Table.TDHeroClothingTable.GetData(id)
    local u=CS.Azur.Gameplay.Table.TDUnitTable.GetData(c.unitId)
-   rows[#rows+1]=fh;rows[#rows+1]=u:GetModelPath(0,0);rows[#rows+1]=fh.createData.clothingId;rows[#rows+1]=id
+   local expected={};for slot,skill in pairs(r.expectedSkills or {})do expected[#expected+1]=slot..','..skill end
+   rows[#rows+1]=fh;rows[#rows+1]=u:GetModelPath(0,0);rows[#rows+1]=fh.createData.clothingId;rows[#rows+1]=id;rows[#rows+1]=table.concat(expected,';')
   end
  end
  return table.unpack(rows)
  ]=])
  local count=0;local names={}
- for i=1,rows.n,4 do
+ for i=1,rows.n,5 do
   local handle=ctx.game.invoke(rows[i],'GetHeroEntity',{})
   if not handle or not ctx.game.invoke(handle,'IsValid',{}) then return false,'等待角色模型加载' end
   local entity=ctx.game.invoke(handle,'get_entity',{});local model=ctx.game.invoke(entity,'get_model',{})
@@ -112,9 +115,17 @@ local function verify(ctx,restoring)
   if not stem or not name:find(stem,1,true) then
    return false,'模型尚未切换：'..name..' / '..rows[i+1]
   end
+  if rows[i+4]~=''then
+   local data=ctx.game.get(entity,'data');local skills=ctx.game.invoke(data,'get_skillProperty',{})
+   for slot,id in rows[i+4]:gmatch('(%d+),(%d+)')do
+    local skill=ctx.game.invoke(skills,'GetSkillBySlot',{'System.Int32'},tonumber(slot))
+    if not skill or ctx.game.invoke(skill,'get_id',{})~=tonumber(id)then return false,'等待皮肤技能槽位 '..slot..'：'..id end
+   end
+  end
   count=count+1
  end
- return true,'模型已验证 '..count..'：'..table.concat(names,', ')
+ if count==0 and not restoring then return false,'等待所选角色模型与技能' end
+ return true,'模型与技能已验证 '..count..'：'..table.concat(names,', ')
 end
 function api.verify(ctx)return verify(ctx,false)end
 function api.restore(ctx,stop)
@@ -132,7 +143,7 @@ function api.restore(ctx,stop)
   if not rows[3] then api.refresh(ctx,rows[1],rows[2]);run(ctx,'__AZML_LOCAL_WARDROBE.refreshed=true');return false,'等待默认装扮模型还原' end
   local ok,message=verify(ctx,true);if not ok then return false,message end
  end
- run(ctx,stop and '__AZML_LOCAL_WARDROBE=nil' or '__AZML_LOCAL_WARDROBE={requested={},records={}}')
+ run(ctx,stop and "rawset(_G,'__AZML_LOCAL_WARDROBE',nil)" or "local s=rawget(_G,'__AZML_LOCAL_WARDROBE');rawset(_G,'__AZML_LOCAL_WARDROBE',{requested={},records={},skillGuard=s.skillGuard})")
  return true,'装扮已还原'
 end
 return api

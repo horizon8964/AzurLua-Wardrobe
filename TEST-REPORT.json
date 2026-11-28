@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "date": "2026-11-28",
+  "module": "wardrobe.local",
+  "version": "0.1.2",
+  "result": "PASS",
+  "tests": [
+    "skin-specific ultimate slot binding",
+    "value-type dictionary writeback",
+    "restore/reapply and external ownership",
+    "user Xiaoyu outfit ultimate test"
+  ],
+  "client_scope": "Chinese client; other game versions and regions not independently verified",
+  "package_scope": "Standalone optional module, no game assets, account data or runtime configuration"
+}

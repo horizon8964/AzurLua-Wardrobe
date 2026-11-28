@@ -32,12 +32,12 @@ function mod.on_tick(ctx,dt)
  end
  local rows=adapter.reconcile(ctx)
  if rows[1]==0 then if phase~='ready' and phase~='waiting_hero' then report(ctx,'waiting_hero','等待所选装扮对应角色出战') end;return end
- if phase=='creating' then
+ if rows[2] then
+  adapter.refresh(ctx,rows[3],rows[4]);createTime=0;report(ctx,'creating','正在加载本地装扮模型与技能')
+ elseif phase=='creating' then
   createTime=createTime+.2;local ok,message=adapter.verify(ctx)
   if ok then report(ctx,'active','本地装扮已应用；'..message)
-  elseif createTime>20 then report(ctx,'restoring','装扮模型加载超时，准备还原') end
- elseif rows[2] then
-  adapter.refresh(ctx,rows[3],rows[4]);createTime=0;report(ctx,'creating','正在加载本地装扮模型')
+  elseif createTime>20 then report(ctx,'restoring','装扮模型或技能加载超时，准备还原') end
  elseif phase~='active' then
   local ok,message=adapter.verify(ctx);if ok then report(ctx,'active','本地装扮已应用；'..message) end
  end
